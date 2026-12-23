@@ -902,10 +902,244 @@ body,
   grid-template-columns: repeat(3, 1fr);
 }
 
+.mode-switch-4 {
+  grid-template-columns: repeat(4, 1fr);
+}
+
 .ai-pill {
   background: rgba(249, 115, 22, 0.2);
   color: #fdba74;
   border-color: rgba(249, 115, 22, 0.5);
+}
+
+/* ===========================
+   2P FRIENDS LOBBY & INVITE POPUPS
+   =========================== */
+.friends-panel {
+  max-width: 580px;
+  text-align: left;
+}
+
+.mp-status-pill {
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  background: rgba(15, 23, 42, 0.85);
+  color: #e2e8f0;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 900;
+  cursor: pointer;
+}
+
+.my-id-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  border-radius: 15px;
+  border: 1px solid rgba(34, 211, 238, 0.42);
+  background: linear-gradient(135deg, rgba(6, 182, 212, 0.16), rgba(99, 102, 241, 0.14));
+}
+
+.my-id-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.my-id-info .field-label {
+  margin-bottom: 0;
+}
+
+.my-id-code {
+  font-size: 24px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  color: #ffffff;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  text-shadow: 0 0 14px rgba(34, 211, 238, 0.55);
+}
+
+.add-friend-box {
+  margin-bottom: 14px;
+}
+
+.add-friend-row {
+  display: flex;
+  gap: 8px;
+}
+
+.friend-id-input {
+  flex: 1;
+  padding: 9px 12px;
+  font-size: 14px;
+  text-transform: uppercase;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.friends-notice {
+  margin-top: 8px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 800;
+  background: rgba(34, 211, 238, 0.14);
+  border: 1px solid rgba(34, 211, 238, 0.4);
+  color: #e0f2fe;
+}
+
+.friends-notice.success {
+  background: rgba(52, 211, 153, 0.16);
+  border-color: rgba(52, 211, 153, 0.5);
+  color: #a7f3d0;
+}
+
+.friends-notice.error {
+  background: rgba(255, 42, 109, 0.16);
+  border-color: rgba(255, 42, 109, 0.5);
+  color: #fecdd3;
+}
+
+.friends-list-section {
+  margin-bottom: 14px;
+}
+
+.friends-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.friends-empty {
+  padding: 18px 12px;
+  text-align: center;
+  border-radius: 13px;
+  border: 1px dashed rgba(148, 163, 184, 0.3);
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.friend-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(56, 189, 248, 0.24);
+  background: rgba(15, 23, 42, 0.8);
+}
+
+.friend-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.friend-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.friend-name {
+  font-size: 13px;
+  font-weight: 900;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.friend-sub {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.friend-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+/* Global Incoming Invite Popup (renders above overlays & HUD) */
+.mp-popup {
+  position: fixed;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(500px, 94vw);
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 1.5px solid rgba(34, 211, 238, 0.72);
+  background: rgba(10, 15, 34, 0.96);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.7), 0 0 26px rgba(34, 211, 238, 0.35);
+  animation: toast-fade 0.24s ease-out;
+}
+
+.mp-popup-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.mp-popup-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.mp-popup-text strong {
+  font-size: 12px;
+  font-weight: 900;
+  color: var(--cyan);
+  letter-spacing: 0.06em;
+}
+
+.mp-popup-text span {
+  font-size: 12px;
+  color: #f8fafc;
+}
+
+.mp-popup-actions {
+  display: flex;
+  gap: 7px;
+  flex-shrink: 0;
+}
+
+/* Synchronized 2P Countdown */
+.race-countdown {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  display: grid;
+  place-items: center;
+  background: rgba(4, 6, 16, 0.55);
+  pointer-events: none;
+}
+
+.race-countdown span {
+  font-size: clamp(72px, 18vw, 130px);
+  font-weight: 900;
+  color: #ffffff;
+  text-shadow: 0 0 36px var(--cyan), 0 0 70px var(--magenta);
+  animation: combo-pop 0.45s ease-out;
 }
 
 .mode-btn {
@@ -1720,7 +1954,8 @@ kbd {
   .stage-top-box { display: none; }
   .garage-grid, .alloys-grid, .levels-grid, .color-code-grid, .dash-actions { grid-template-columns: 1fr; }
   .paint-presets { grid-template-columns: repeat(2, 1fr); }
-  .confirm-bar { flex-direction: column; align-items: stretch; }
+  .confirm-bar, .mp-popup, .add-friend-row { flex-direction: column; align-items: stretch; }
+  .mode-switch-4 { grid-template-columns: repeat(2, 1fr); }
   .confirm-actions { justify-content: flex-end; }
   .dash-topbar { flex-wrap: wrap; }
 }

@@ -17,7 +17,8 @@ import {
   type RunSummary,
   type UpgradeKey,
 } from '../types';
-import { isValidHexColor, type Storage } from './Storage';
+import { isValidHexColor, normalizePlayerId, type Storage } from './Storage';
+import type { IncomingFriendRequest, IncomingRaceInvite, NetworkStatus } from '../net/MultiplayerManager';
 import {
   buildAlloyIconSvg,
   buildSideProfileCarSvg,
@@ -32,6 +33,7 @@ export interface UIActions {
   onPause: () => void;
   onOpenGarage: (tab?: GarageTab) => void;
   onOpenLevels: () => void;
+  onOpenFriends: () => void;
   onOpenProfile: () => void;
   onBackToMenu: () => void;
   onToggleMute: () => void;
@@ -43,6 +45,13 @@ export interface UIActions {
   onConfirmPaintReset: (carId: string) => void;
   onConfirmUpgrade: (key: UpgradeKey) => void;
   onSaveProfile: (name: string, avatarId: string) => void;
+  onSendFriendRequest: (friendId: string) => void;
+  onSaveFriendOffline: (friendId: string) => void;
+  onRemoveFriend: (friendId: string) => void;
+  onChallengeFriend: (friendId: string) => void;
+  onReconnectMultiplayer: () => void;
+  onRespondFriendRequest: (req: IncomingFriendRequest, accept: boolean) => void;
+  onRespondRaceInvite: (invite: IncomingRaceInvite, accept: boolean) => void;
   onPreviewClickSound: () => void;
 }
 
@@ -59,6 +68,7 @@ export class UIManager {
   private readonly hud = this.getEl('hud');
   private readonly overlayMenu = this.getEl('overlay-menu');
   private readonly overlayLevels = this.getEl('overlay-levels');
+  private readonly overlayFriends = this.getEl('overlay-friends');
   private readonly overlayProfile = this.getEl('overlay-profile');
   private readonly overlayGarage = this.getEl('overlay-garage');
   private readonly overlayPause = this.getEl('overlay-pause');
@@ -110,10 +120,28 @@ export class UIManager {
   private readonly dashBarNitro = this.getEl('dash-bar-nitro');
   private readonly btnModeCareer = this.getEl('btn-mode-career');
   private readonly btnModeAi = this.getEl('btn-mode-ai');
+  private readonly btnModeFriend = this.getEl('btn-mode-friend');
   private readonly btnModeEndless = this.getEl('btn-mode-endless');
   private readonly dashCareerCard = this.getEl('dash-career-card');
   private readonly dashAiCard = this.getEl('dash-ai-card');
+  private readonly dashFriendCard = this.getEl('dash-friend-card');
   private readonly dashEndlessCard = this.getEl('dash-endless-card');
+  private readonly dashMpStatus = this.getEl('dash-mp-status');
+  private readonly dashMyId = this.getEl('dash-my-id');
+
+  // Friends & Multiplayer popup elements
+  private readonly friendsMpStatus = this.getEl('friends-mp-status');
+  private readonly friendsMyId = this.getEl('friends-my-id');
+  private readonly inputFriendId = this.getEl('input-friend-id') as HTMLInputElement;
+  private readonly friendsNotice = this.getEl('friends-notice');
+  private readonly friendsList = this.getEl('friends-list');
+  private readonly mpPopup = this.getEl('mp-popup');
+  private readonly mpPopupAvatar = this.getEl('mp-popup-avatar');
+  private readonly mpPopupTitle = this.getEl('mp-popup-title');
+  private readonly mpPopupDesc = this.getEl('mp-popup-desc');
+  private readonly raceCountdown = this.getEl('race-countdown');
+  private readonly raceCountdownNum = this.getEl('race-countdown-num');
+  private readonly profilePlayerId = this.getEl('profile-player-id');
   private readonly dashLevelBadge = this.getEl('dash-level-badge');
   private readonly dashLevelReward = this.getEl('dash-level-reward');
   private readonly dashLevelTitle = this.getEl('dash-level-title');
@@ -190,6 +218,10 @@ export class UIManager {
 
   // Pending two-step preview state ("Are you sure?")
   private pending: PendingAction | null = null;
+  private activePopup:
+    | { kind: 'friend_req'; req: IncomingFriendRequest }
+    | { kind: 'race_invite'; invite: IncomingRaceInvite }
+    | null = null;
   private draftAvatarId = AVATAR_OPTIONS[0].id;
   private tierToastTimeout: number | null = null;
 
@@ -223,6 +255,7 @@ export class UIManager {
     this.hud.classList.toggle('hidden', state !== 'PLAYING' && state !== 'PAUSED');
     this.overlayMenu.classList.toggle('hidden', state !== 'MENU');
     this.overlayLevels.classList.toggle('hidden', state !== 'LEVELS');
+    this.overlayFriends.classList.toggle('hidden', state !== 'FRIENDS');
     this.overlayProfile.classList.toggle('hidden', state !== 'PROFILE');
     this.overlayGarage.classList.toggle('hidden', state !== 'GARAGE');
     this.overlayPause.classList.toggle('hidden', state !== 'PAUSED');
@@ -235,6 +268,8 @@ export class UIManager {
       this.syncDashboard();
     } else if (state === 'LEVELS') {
       this.renderLevels();
+    } else if (state === 'FRIENDS') {
+      this.renderFriends();
     } else if (state === 'PROFILE') {
       this.openProfileEditor();
     } else if (state === 'GARAGE') {
@@ -252,6 +287,9 @@ export class UIManager {
     this.applyAvatarBadge(this.hudAvatar, avatar);
     this.menuDriverName.textContent = profile.name;
     this.hudDriverName.textContent = profile.name;
+    this.dashMyId.textContent = `ID: ${profile.playerId}`;
+    this.friendsMyId.textContent = profile.playerId;
+    this.profilePlayerId.textContent = `ID: ${profile.playerId}`;
   }
 
   syncDashboard(): void {
@@ -284,12 +322,15 @@ export class UIManager {
 
     const isCareer = data.selectedMode === 'career';
     const isAi = data.selectedMode === 'vs_ai';
+    const isFriend = data.selectedMode === 'vs_friend';
     const isEndless = data.selectedMode === 'endless';
     this.btnModeCareer.classList.toggle('active', isCareer);
     this.btnModeAi.classList.toggle('active', isAi);
+    this.btnModeFriend.classList.toggle('active', isFriend);
     this.btnModeEndless.classList.toggle('active', isEndless);
     this.dashCareerCard.classList.toggle('hidden', !isCareer);
     this.dashAiCard.classList.toggle('hidden', !isAi);
+    this.dashFriendCard.classList.toggle('hidden', !isFriend);
     this.dashEndlessCard.classList.toggle('hidden', !isEndless);
 
     const lvl = CAREER_LEVELS.find((l) => l.id === data.selectedLevelId) ?? CAREER_LEVELS[0];
@@ -301,7 +342,9 @@ export class UIManager {
       ? `▶ START LEVEL ${lvl.id}`
       : isAi
         ? '🤖 RACE VS COMPUTER'
-        : '▶ DRIVE ENDLESS';
+        : isFriend
+          ? '👥 OPEN 2P FRIENDS LOBBY'
+          : '▶ DRIVE ENDLESS';
   }
 
   syncMuteUI(muted: boolean): void {
@@ -418,7 +461,7 @@ export class UIManager {
       }
     }
 
-    // Top-pinned VS Computer Race Bar
+    // Top-pinned VS Computer / VS Friend Live Race Bar
     const r = snapshot.race;
     this.hudRace.classList.toggle('hidden', !r);
     if (r) {
@@ -426,21 +469,125 @@ export class UIManager {
       const aiPct = Math.max(2, Math.min(98, (r.rivalDistanceM / r.finishDistanceM) * 100));
       this.hudRacePlayerDot.style.left = `${pPct.toFixed(1)}%`;
       this.hudRaceAiDot.style.left = `${aiPct.toFixed(1)}%`;
+      this.hudRaceAiDot.textContent = r.rivalIcon ?? '🤖';
 
       this.hudRaceRank.textContent = r.playerRank === 1 ? '1ST PLACE' : '2ND PLACE';
       this.hudRaceRank.classList.toggle('second', r.playerRank === 2);
       const rem = Math.max(0, r.finishDistanceM - r.playerDistanceM);
+      const rivalName = r.rivalLabel ?? 'AI';
       const gapText =
         Math.abs(r.gapMeters) < 4
           ? 'NECK & NECK'
           : r.gapMeters > 0
             ? `YOU +${r.gapMeters}m AHEAD`
-            : `AI +${Math.abs(r.gapMeters)}m AHEAD`;
+            : `${rivalName} +${Math.abs(r.gapMeters)}m AHEAD`;
       this.hudRaceGap.textContent = `${gapText} • ${rem}m LEFT`;
     }
   }
 
+  setNetworkStatus(status: NetworkStatus, detail?: string): void {
+    const label =
+      status === 'online'
+        ? '🟢 ONLINE'
+        : status === 'connecting'
+          ? '🟡 CONNECTING...'
+          : detail
+            ? `🔴 ${detail.toUpperCase()}`
+            : '🔴 OFFLINE — RETRY';
+    this.dashMpStatus.textContent = label;
+    this.friendsMpStatus.textContent = label;
+  }
+
+  showFriendsNotice(message: string, kind: 'info' | 'success' | 'error' = 'info'): void {
+    this.friendsNotice.textContent = message;
+    this.friendsNotice.className = `friends-notice ${kind}`;
+    this.friendsNotice.classList.remove('hidden');
+  }
+
+  showIncomingFriendRequest(req: IncomingFriendRequest): void {
+    this.activePopup = { kind: 'friend_req', req };
+    this.applyAvatarBadge(this.mpPopupAvatar, this.getAvatarOption(req.avatarId));
+    this.mpPopupTitle.textContent = 'FRIEND REQUEST 👋';
+    this.mpPopupDesc.textContent = `${req.name} (${req.fromId}) wants to be friends!`;
+    this.mpPopup.classList.remove('hidden');
+  }
+
+  showIncomingRaceInvite(invite: IncomingRaceInvite): void {
+    this.activePopup = { kind: 'race_invite', invite };
+    this.applyAvatarBadge(this.mpPopupAvatar, this.getAvatarOption(invite.from.avatarId));
+    this.mpPopupTitle.textContent = '2P RACE CHALLENGE 🏁';
+    this.mpPopupDesc.textContent = `${invite.from.name} (${invite.from.playerId}) challenged you to ${invite.finishM}m!`;
+    this.mpPopup.classList.remove('hidden');
+  }
+
+  hideIncomingPopup(): void {
+    this.activePopup = null;
+    this.mpPopup.classList.add('hidden');
+  }
+
+  setCountdown(text: string | null): void {
+    if (!text) {
+      this.raceCountdown.classList.add('hidden');
+      return;
+    }
+    this.raceCountdownNum.textContent = text;
+    this.raceCountdown.classList.remove('hidden');
+  }
+
+  renderFriends(): void {
+    const data = this.storage.getData();
+    this.friendsMyId.textContent = data.profile.playerId;
+    this.friendsList.innerHTML = '';
+
+    if (data.friends.length === 0) {
+      this.friendsList.innerHTML =
+        '<div class="friends-empty">No friends added yet! Share your ID above or enter your friend’s ID to add &amp; race them live.</div>';
+      return;
+    }
+
+    for (const friend of data.friends) {
+      const av = this.getAvatarOption(friend.avatarId);
+      const row = document.createElement('div');
+      row.className = 'friend-row';
+      row.innerHTML = `
+        <div class="friend-left">
+          <span class="avatar-badge avatar-sm" style="--av-from:${av.bgFrom};--av-to:${av.bgTo};--av-ring:${av.ring}">${av.icon}</span>
+          <div class="friend-meta">
+            <span class="friend-name">${friend.name}</span>
+            <span class="friend-sub">${friend.playerId} • W:${friend.wins} - L:${friend.losses}</span>
+          </div>
+        </div>
+        <div class="friend-actions">
+          <button type="button" class="btn btn-primary btn-sm btn-race-friend">🏁 RACE</button>
+          <button type="button" class="btn btn-ghost btn-sm btn-remove-friend" title="Remove Friend">✕</button>
+        </div>
+      `;
+
+      row.querySelector('.btn-race-friend')?.addEventListener('click', () => {
+        this.actions.onChallengeFriend(friend.playerId);
+      });
+      row.querySelector('.btn-remove-friend')?.addEventListener('click', () => {
+        this.actions.onRemoveFriend(friend.playerId);
+      });
+
+      this.friendsList.appendChild(row);
+    }
+  }
+
   showLevelComplete(summary: LevelCompleteSummary): void {
+    if (summary.isFriendRaceResult) {
+      const { won, friendName } = summary.isFriendRaceResult;
+      this.lcKicker.textContent = won ? 'ONLINE 2P VICTORY' : 'ONLINE 2P FINISH';
+      this.lcTitle.textContent = won ? `YOU BEAT ${friendName}! 🏆` : `${friendName} WON! 🏁`;
+      this.lcReward.textContent = `+${summary.rewardCoins} COINS`;
+      this.lcScore.textContent = summary.score.toLocaleString();
+      this.lcNearMisses.textContent = summary.nearMisses.toString();
+      this.lcRunCoins.textContent = `+${summary.runCoins}`;
+      this.lcTotalCoins.textContent = summary.totalCoins.toLocaleString();
+      this.btnLcNext.textContent = `↻ REMATCH ${friendName}`;
+      return;
+    }
+
     if (summary.isAiRaceWin) {
       this.lcKicker.textContent = '1V1 STREET VICTORY';
       this.lcTitle.textContent = 'YOU BEAT THE COMPUTER! 🏆';
@@ -1060,7 +1207,72 @@ export class UIManager {
 
     this.btnModeCareer.addEventListener('click', () => this.actions.onSelectMode('career'));
     this.btnModeAi.addEventListener('click', () => this.actions.onSelectMode('vs_ai'));
+    this.btnModeFriend.addEventListener('click', () => this.actions.onSelectMode('vs_friend'));
     this.btnModeEndless.addEventListener('click', () => this.actions.onSelectMode('endless'));
+
+    this.getEl('btn-dash-friends').addEventListener('click', () => this.actions.onOpenFriends());
+    this.getEl('btn-friends-back').addEventListener('click', () => this.actions.onBackToMenu());
+    this.getEl('btn-mp-reconnect').addEventListener('click', () => this.actions.onReconnectMultiplayer());
+
+    this.getEl('btn-copy-id').addEventListener('click', () => {
+      const id = this.storage.getData().profile.playerId;
+      void navigator.clipboard?.writeText(id).catch(() => {});
+      const btn = this.getEl('btn-copy-id');
+      btn.textContent = '✓ COPIED!';
+      this.showFriendsNotice(`Copied your Driver ID: ${id} — send it to your friend!`, 'success');
+      window.setTimeout(() => {
+        btn.textContent = '📋 COPY ID';
+      }, 1800);
+    });
+
+    this.getEl('btn-send-friend-req').addEventListener('click', () => {
+      const norm = normalizePlayerId(this.inputFriendId.value);
+      if (!norm) {
+        this.showFriendsNotice('Invalid ID format! Enter 4 digits or NEO-XXXX (e.g. NEO-4821).', 'error');
+        return;
+      }
+      if (norm === this.storage.getData().profile.playerId) {
+        this.showFriendsNotice('That is your own Driver ID! Enter your friend’s ID.', 'error');
+        return;
+      }
+      this.actions.onSendFriendRequest(norm);
+    });
+
+    this.getEl('btn-save-friend-id').addEventListener('click', () => {
+      const norm = normalizePlayerId(this.inputFriendId.value);
+      if (!norm) {
+        this.showFriendsNotice('Invalid ID format! Enter 4 digits or NEO-XXXX.', 'error');
+        return;
+      }
+      if (norm === this.storage.getData().profile.playerId) {
+        this.showFriendsNotice('That is your own Driver ID!', 'error');
+        return;
+      }
+      this.actions.onSaveFriendOffline(norm);
+      this.inputFriendId.value = '';
+    });
+
+    this.getEl('btn-mp-accept').addEventListener('click', () => {
+      if (!this.activePopup) return;
+      const p = this.activePopup;
+      this.hideIncomingPopup();
+      if (p.kind === 'friend_req') {
+        this.actions.onRespondFriendRequest(p.req, true);
+      } else {
+        this.actions.onRespondRaceInvite(p.invite, true);
+      }
+    });
+
+    this.getEl('btn-mp-decline').addEventListener('click', () => {
+      if (!this.activePopup) return;
+      const p = this.activePopup;
+      this.hideIncomingPopup();
+      if (p.kind === 'friend_req') {
+        this.actions.onRespondFriendRequest(p.req, false);
+      } else {
+        this.actions.onRespondRaceInvite(p.invite, false);
+      }
+    });
 
     this.getEl('btn-levels-back').addEventListener('click', () => this.actions.onBackToMenu());
     this.getEl('btn-levels-play').addEventListener('click', () => this.actions.onStartRun());

@@ -8,6 +8,7 @@ import {
   type AlloyStyleId,
   type CarPaint,
   type CarStyle,
+  type FriendEntry,
   type GameMode,
   type PlayerProfile,
   type SaveData,
@@ -18,13 +19,24 @@ import {
 const STORAGE_KEY = 'neon_overdrive_save_v3';
 const LEGACY_KEYS = ['neon_overdrive_save_v2', 'neon_overdrive_save_v1'];
 
-const DEFAULT_PROFILE: PlayerProfile = {
-  name: 'RACER',
-  avatarId: AVATAR_OPTIONS[0].id,
-  totalRuns: 0,
-  totalNearMisses: 0,
-  totalCoinsCollected: 0,
-};
+export function generatePlayerId(): string {
+  const num = 1000 + Math.floor(Math.random() * 9000);
+  return `NEO-${num}`;
+}
+
+export function normalizePlayerId(raw: string): string | null {
+  const cleaned = raw.trim().toUpperCase().replace(/\s+/g, '');
+  if (/^\d{4}$/.test(cleaned)) {
+    return `NEO-${cleaned}`;
+  }
+  if (/^NEO-\d{4}$/.test(cleaned)) {
+    return cleaned;
+  }
+  if (/^NEO\d{4}$/.test(cleaned)) {
+    return `NEO-${cleaned.slice(3)}`;
+  }
+  return null;
+}
 
 const DEFAULT_UPGRADES: UpgradeLevels = {
   nitro: 1,
@@ -45,7 +57,15 @@ function createDefaultSave(): SaveData {
     selectedLevelId: 1,
     selectedMode: 'career',
     muted: false,
-    profile: { ...DEFAULT_PROFILE },
+    profile: {
+      playerId: generatePlayerId(),
+      name: 'RACER',
+      avatarId: AVATAR_OPTIONS[0].id,
+      totalRuns: 0,
+      totalNearMisses: 0,
+      totalCoinsCollected: 0,
+    },
+    friends: [],
     upgrades: { ...DEFAULT_UPGRADES },
     carPaints: {},
   };
@@ -122,6 +142,47 @@ export class Storage {
       : this.data.profile.avatarId;
     this.data.profile.name = cleaned;
     this.data.profile.avatarId = validAvatar;
+    this.save();
+  }
+
+  addOrUpdateFriend(playerId: string, name: string, avatarId: string): FriendEntry | null {
+    const norm = normalizePlayerId(playerId);
+    if (!norm || norm === this.data.profile.playerId) return null;
+
+    const existing = this.data.friends.find((f) => f.playerId === norm);
+    const validAvatar = AVATAR_OPTIONS.some((a) => a.id === avatarId) ? avatarId : AVATAR_OPTIONS[0].id;
+    const cleanName = name.trim().slice(0, 16) || norm;
+
+    if (existing) {
+      existing.name = cleanName;
+      existing.avatarId = validAvatar;
+      this.save();
+      return existing;
+    }
+
+    const entry: FriendEntry = {
+      playerId: norm,
+      name: cleanName,
+      avatarId: validAvatar,
+      wins: 0,
+      losses: 0,
+      addedAt: Date.now(),
+    };
+    this.data.friends.unshift(entry);
+    this.save();
+    return entry;
+  }
+
+  removeFriend(playerId: string): void {
+    this.data.friends = this.data.friends.filter((f) => f.playerId !== playerId);
+    this.save();
+  }
+
+  recordFriendMatchResult(friendId: string, playerWon: boolean): void {
+    const entry = this.data.friends.find((f) => f.playerId === friendId);
+    if (!entry) return;
+    if (playerWon) entry.wins += 1;
+    else entry.losses += 1;
     this.save();
   }
 
@@ -300,19 +361,24 @@ export class Storage {
           ? 'endless'
           : parsed.selectedMode === 'vs_ai'
             ? 'vs_ai'
-            : 'career';
+            : parsed.selectedMode === 'vs_friend'
+              ? 'vs_friend'
+              : 'career';
 
       const parsedProfile = parsed.profile as Partial<PlayerProfile> | undefined;
       const validAvatarIds = new Set(AVATAR_OPTIONS.map((a) => a.id));
+      const existingPid =
+        typeof parsedProfile?.playerId === 'string' ? normalizePlayerId(parsedProfile.playerId) : null;
       const profile: PlayerProfile = {
+        playerId: existingPid ?? generatePlayerId(),
         name:
           typeof parsedProfile?.name === 'string' && parsedProfile.name.trim().length > 0
             ? parsedProfile.name.trim().slice(0, 16)
-            : DEFAULT_PROFILE.name,
+            : 'RACER',
         avatarId:
           typeof parsedProfile?.avatarId === 'string' && validAvatarIds.has(parsedProfile.avatarId)
             ? parsedProfile.avatarId
-            : DEFAULT_PROFILE.avatarId,
+            : AVATAR_OPTIONS[0].id,
         totalRuns:
           typeof parsedProfile?.totalRuns === 'number' && parsedProfile.totalRuns >= 0
             ? Math.floor(parsedProfile.totalRuns)
@@ -328,6 +394,28 @@ export class Storage {
               ? Math.floor(parsed.coins)
               : 0,
       };
+
+      const friends: FriendEntry[] = [];
+      if (Array.isArray(parsed.friends)) {
+        const seen = new Set<string>();
+        for (const rawFriend of parsed.friends) {
+          if (!rawFriend || typeof rawFriend !== 'object') continue;
+          const norm = typeof rawFriend.playerId === 'string' ? normalizePlayerId(rawFriend.playerId) : null;
+          if (!norm || norm === profile.playerId || seen.has(norm)) continue;
+          seen.add(norm);
+          friends.push({
+            playerId: norm,
+            name: typeof rawFriend.name === 'string' && rawFriend.name.trim() ? rawFriend.name.trim().slice(0, 16) : norm,
+            avatarId:
+              typeof rawFriend.avatarId === 'string' && validAvatarIds.has(rawFriend.avatarId)
+                ? rawFriend.avatarId
+                : AVATAR_OPTIONS[0].id,
+            wins: typeof rawFriend.wins === 'number' && rawFriend.wins >= 0 ? Math.floor(rawFriend.wins) : 0,
+            losses: typeof rawFriend.losses === 'number' && rawFriend.losses >= 0 ? Math.floor(rawFriend.losses) : 0,
+            addedAt: typeof rawFriend.addedAt === 'number' ? rawFriend.addedAt : Date.now(),
+          });
+        }
+      }
 
       const clampLvl = (v: unknown): number => {
         if (typeof v !== 'number' || !Number.isFinite(v)) return 1;
@@ -377,6 +465,7 @@ export class Storage {
         selectedMode,
         muted: Boolean(parsed.muted),
         profile,
+        friends,
         upgrades,
         carPaints,
       };

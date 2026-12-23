@@ -3,12 +3,13 @@ export type GameState =
   | 'GARAGE'
   | 'PROFILE'
   | 'LEVELS'
+  | 'FRIENDS'
   | 'PLAYING'
   | 'PAUSED'
   | 'GAME_OVER'
   | 'LEVEL_COMPLETE';
 
-export type GameMode = 'career' | 'vs_ai' | 'endless';
+export type GameMode = 'career' | 'vs_ai' | 'vs_friend' | 'endless';
 
 export type TrafficKind = 'sedan' | 'truck' | 'sports';
 
@@ -403,11 +404,31 @@ export interface UpgradeLevels {
 }
 
 export interface PlayerProfile {
+  playerId: string;
   name: string;
   avatarId: string;
   totalRuns: number;
   totalNearMisses: number;
   totalCoinsCollected: number;
+}
+
+export interface FriendEntry {
+  playerId: string;
+  name: string;
+  avatarId: string;
+  wins: number;
+  losses: number;
+  addedAt: number;
+}
+
+export interface RemoteRacerSpec {
+  playerId: string;
+  name: string;
+  avatarId: string;
+  carId: string;
+  paint: CarPaint;
+  alloyId: AlloyStyleId;
+  nitroLevel: number;
 }
 
 export interface SaveData {
@@ -423,6 +444,7 @@ export interface SaveData {
   selectedMode: GameMode;
   muted: boolean;
   profile: PlayerProfile;
+  friends: FriendEntry[];
   upgrades: UpgradeLevels;
   carPaints: Record<string, CarPaint>;
 }
@@ -461,6 +483,11 @@ export interface LevelCompleteSummary {
   nearMisses: number;
   hasNextLevel: boolean;
   isAiRaceWin?: boolean;
+  isFriendRaceResult?: {
+    won: boolean;
+    friendName: string;
+    friendId: string;
+  };
 }
 
 export interface RaceHudState {
@@ -469,6 +496,8 @@ export interface RaceHudState {
   finishDistanceM: number;
   playerRank: 1 | 2;
   gapMeters: number; // positive = player ahead, negative = rival ahead
+  rivalLabel?: string; // e.g. "AI" or friend's name
+  rivalIcon?: string; // e.g. "🤖" or friend's avatar emoji
 }
 
 export interface HudSnapshot {

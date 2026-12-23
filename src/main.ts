@@ -4,6 +4,7 @@ import {
   type AlloyStyleId,
   type CarPaint,
   type GameMode,
+  type RemoteRacerSpec,
   type RoadMetrics,
   type UpgradeKey,
 } from './types';
@@ -13,6 +14,7 @@ import { InputManager } from './engine/InputManager';
 import { rectsOverlap } from './engine/Collision';
 import { PlayerCar } from './entities/PlayerCar';
 import { RivalCar } from './entities/RivalCar';
+import { RemoteRivalCar } from './entities/RemoteRivalCar';
 import { ParticleSystem } from './entities/ParticleSystem';
 import { HighwayRenderer } from './systems/HighwayRenderer';
 import { TrafficSpawner } from './systems/TrafficSpawner';
@@ -22,6 +24,7 @@ import { MissionSystem } from './systems/MissionSystem';
 import { SoundEngine } from './audio/SoundEngine';
 import { Storage } from './ui/Storage';
 import { UIManager, type GarageTab } from './ui/UIManager';
+import { MultiplayerManager } from './net/MultiplayerManager';
 
 class NeonOverdriveGame {
   private readonly canvas: HTMLCanvasElement;
@@ -33,6 +36,7 @@ class NeonOverdriveGame {
   private readonly highway = new HighwayRenderer();
   private readonly player = new PlayerCar();
   private readonly rival = new RivalCar();
+  private readonly remoteRival = new RemoteRivalCar();
   private readonly spawner = new TrafficSpawner();
   private readonly difficulty = new DifficultySystem();
   private readonly score = new ScoreSystem();
@@ -40,6 +44,7 @@ class NeonOverdriveGame {
   private readonly particles = new ParticleSystem();
   private readonly input: InputManager;
   private readonly ui: UIManager;
+  private readonly mp: MultiplayerManager;
   private readonly loop: GameLoop;
 
   private road: RoadMetrics = {
@@ -60,6 +65,13 @@ class NeonOverdriveGame {
   private gameOverInputGuard = 0;
   private currentRoadSpeed = 420;
   private lastAnnouncedTier = 1;
+
+  // Online 2P race state
+  private mpCountdownTimer = 0;
+  private mpNetSyncTimer = 0;
+  private mpCrashPenaltyTimer = 0;
+  private mpRaceStartMs = 0;
+  private lastFriendOpponentId: string | null = null;
 
   constructor() {
     const canvas = document.getElementById('game-canvas') as HTMLCanvasElement | null;
@@ -87,12 +99,21 @@ class NeonOverdriveGame {
       onStartRun: () => {
         this.sound.unlock();
         this.sound.playUiClick();
+        if (this.storage.getData().selectedMode === 'vs_friend') {
+          this.fsm.transition('FRIENDS');
+          return;
+        }
         this.startNewRun();
       },
       onStartNextLevel: () => {
         this.sound.unlock();
         this.sound.playUiClick();
         const data = this.storage.getData();
+        if (this.lastFriendOpponentId && data.selectedMode === 'vs_friend') {
+          this.fsm.transition('FRIENDS');
+          this.mp.sendRaceChallenge(this.lastFriendOpponentId, this.buildMyRacerSpec(), 2000);
+          return;
+        }
         if (data.selectedMode === 'vs_ai') {
           this.startNewRun();
           return;
@@ -125,6 +146,11 @@ class NeonOverdriveGame {
         this.sound.playUiClick();
         this.fsm.transition('LEVELS');
       },
+      onOpenFriends: () => {
+        this.sound.unlock();
+        this.sound.playUiClick();
+        this.fsm.transition('FRIENDS');
+      },
       onOpenProfile: () => {
         this.sound.unlock();
         this.sound.playUiClick();
@@ -134,6 +160,11 @@ class NeonOverdriveGame {
         this.sound.unlock();
         this.sound.playUiClick();
         this.sound.stopEngine();
+        if (this.remoteRival.active) {
+          this.mp.abortActiveRace('Opponent returned to menu');
+          this.remoteRival.stop();
+        }
+        this.ui.setCountdown(null);
         this.fsm.transition('MENU');
       },
       onToggleMute: () => this.toggleMute(),
@@ -155,9 +186,108 @@ class NeonOverdriveGame {
       onConfirmPaintReset: (carId) => this.handleConfirmPaintReset(carId),
       onConfirmUpgrade: (key) => this.handleConfirmUpgrade(key),
       onSaveProfile: (name, avatarId) => this.handleSaveProfile(name, avatarId),
+      onSendFriendRequest: (friendId) => {
+        this.sound.unlock();
+        this.sound.playUiClick();
+        const { profile } = this.storage.getData();
+        this.mp.sendFriendRequest(friendId, profile.name, profile.avatarId);
+      },
+      onSaveFriendOffline: (friendId) => {
+        this.sound.unlock();
+        this.sound.playUiClick();
+        this.storage.addOrUpdateFriend(friendId, friendId, 'cyber-helmet');
+        this.ui.renderFriends();
+        this.ui.showFriendsNotice(`Saved ${friendId} to your Friends List! Click RACE when they open the game.`, 'success');
+      },
+      onRemoveFriend: (friendId) => {
+        this.sound.unlock();
+        this.sound.playUiClick();
+        this.storage.removeFriend(friendId);
+        this.ui.renderFriends();
+      },
+      onChallengeFriend: (friendId) => {
+        this.sound.unlock();
+        this.sound.playUiClick();
+        this.mp.sendRaceChallenge(friendId, this.buildMyRacerSpec(), 2000);
+      },
+      onReconnectMultiplayer: () => {
+        this.sound.unlock();
+        this.sound.playUiClick();
+        this.mp.connect();
+      },
+      onRespondFriendRequest: (req, accept) => {
+        this.sound.unlock();
+        const { profile } = this.storage.getData();
+        this.mp.respondFriendRequest(req.fromId, accept, profile.name, profile.avatarId);
+        if (accept) {
+          this.storage.addOrUpdateFriend(req.fromId, req.name, req.avatarId);
+          this.sound.playShieldActivate();
+          this.ui.renderFriends();
+          this.ui.showFriendsNotice(`${req.name} (${req.fromId}) added to Friends!`, 'success');
+        } else {
+          this.sound.playUiClick();
+        }
+      },
+      onRespondRaceInvite: (invite, accept) => {
+        this.sound.unlock();
+        this.storage.addOrUpdateFriend(invite.from.playerId, invite.from.name, invite.from.avatarId);
+        this.ui.renderFriends();
+        this.mp.respondRaceInvite(invite, accept, this.buildMyRacerSpec());
+        if (!accept) this.sound.playUiClick();
+      },
       onPreviewClickSound: () => {
         this.sound.unlock();
         this.sound.playUiClick();
+      },
+    });
+
+    this.mp = new MultiplayerManager(saved.profile.playerId, {
+      onStatusChange: (status, detail) => {
+        this.ui.setNetworkStatus(status, detail);
+      },
+      onNotice: (message, kind) => {
+        this.ui.showFriendsNotice(message, kind);
+      },
+      onFriendRequestReceived: (req) => {
+        this.sound.playCoin();
+        this.ui.showIncomingFriendRequest(req);
+      },
+      onFriendAccepted: (friend) => {
+        this.storage.addOrUpdateFriend(friend.playerId, friend.name, friend.avatarId);
+        this.sound.playShieldActivate();
+        this.ui.renderFriends();
+        this.ui.showFriendsNotice(`${friend.name} (${friend.playerId}) accepted your friend request!`, 'success');
+      },
+      onFriendDeclined: (name) => {
+        this.ui.showFriendsNotice(`${name} declined the friend request.`, 'error');
+      },
+      onRaceInviteReceived: (invite) => {
+        this.sound.playNitroPickup();
+        this.ui.showIncomingRaceInvite(invite);
+      },
+      onRaceStarted: (_raceId, finishM, opponent) => {
+        this.storage.addOrUpdateFriend(opponent.playerId, opponent.name, opponent.avatarId);
+        this.startOnlineFriendRace(finishM, opponent);
+      },
+      onRaceDeclined: (name) => {
+        this.ui.showFriendsNotice(`${name} declined the race challenge.`, 'error');
+      },
+      onRemoteState: (packet) => {
+        this.remoteRival.applyNetworkState(packet);
+      },
+      onRemoteFinish: () => {
+        if (this.remoteRival.active && this.fsm.is('PLAYING')) {
+          this.handleOnlineFriendRaceEnd(false);
+        }
+      },
+      onRemoteAbort: (_raceId, reason) => {
+        if (this.remoteRival.active) {
+          this.remoteRival.stop();
+          this.ui.setCountdown(null);
+          this.sound.stopEngine();
+          this.fsm.transition('FRIENDS');
+          this.ui.showFriendsNotice(reason, 'error');
+        }
       },
     });
 
@@ -189,7 +319,63 @@ class NeonOverdriveGame {
     this.player.setConfig(data.selectedCarId, paint, data.selectedAlloyId, data.upgrades);
   }
 
+  private buildMyRacerSpec(): RemoteRacerSpec {
+    const data = this.storage.getData();
+    return {
+      playerId: data.profile.playerId,
+      name: data.profile.name,
+      avatarId: data.profile.avatarId,
+      carId: data.selectedCarId,
+      paint: this.storage.getCarPaint(data.selectedCarId),
+      alloyId: data.selectedAlloyId,
+      nitroLevel: data.upgrades.nitro,
+    };
+  }
+
+  private startOnlineFriendRace(finishM: number, opponent: RemoteRacerSpec): void {
+    this.storage.setModeAndLevel('vs_friend');
+    this.lastFriendOpponentId = opponent.playerId;
+
+    this.difficulty.reset(14);
+    this.mission.startLevel(null);
+    this.rival.reset(this.road, false);
+    this.remoteRival.start(opponent, finishM, this.road);
+    this.score.reset();
+    this.particles.clear();
+    this.syncPlayerConfig();
+    this.player.reset(this.road);
+    this.spawner.reset(this.road);
+    this.input.clearTransient();
+    this.ui.resetHudCache();
+    this.ui.hideIncomingPopup();
+
+    this.shakeTimer = 0;
+    this.shakeIntensity = 0;
+    this.crashFlashAlpha = 0;
+    this.mpCrashPenaltyTimer = 0;
+    this.mpNetSyncTimer = 0;
+    this.mpCountdownTimer = 2.7;
+    this.mpRaceStartMs = performance.now() + 2700;
+    this.lastAnnouncedTier = this.difficulty.getState().tier;
+    this.currentRoadSpeed = 0;
+
+    this.fsm.transition('PLAYING');
+    this.sound.unlock();
+    this.sound.playNitroPickup();
+    this.sound.startEngine();
+    this.loop.resetClock();
+    this.ui.showToast(`👥 2P RACE VS ${opponent.name} — ${finishM}m!`);
+  }
+
   private startNewRun(): void {
+    if (this.remoteRival.active) {
+      this.mp.abortActiveRace();
+      this.remoteRival.stop();
+    }
+    this.mpCountdownTimer = 0;
+    this.mpCrashPenaltyTimer = 0;
+    this.ui.setCountdown(null);
+
     const data = this.storage.getData();
     const isCareer = data.selectedMode === 'career';
     const isAiRace = data.selectedMode === 'vs_ai';
@@ -386,6 +572,7 @@ class NeonOverdriveGame {
 
     this.player.syncDimensions(this.road);
     this.rival.syncDimensions(this.road);
+    this.remoteRival.syncDimensions(this.road);
     this.spawner.syncResize(this.road);
   };
 
@@ -402,7 +589,7 @@ class NeonOverdriveGame {
 
     const state = this.fsm.state;
 
-    if (state === 'MENU' || state === 'GARAGE' || state === 'PROFILE' || state === 'LEVELS') {
+    if (state === 'MENU' || state === 'GARAGE' || state === 'PROFILE' || state === 'LEVELS' || state === 'FRIENDS') {
       const idleSpeed = 280 * this.road.scale;
       this.highway.update(dt, idleSpeed, this.road);
       this.particles.update(dt);
@@ -421,6 +608,45 @@ class NeonOverdriveGame {
     }
 
     // === PLAYING STATE ===
+    // Synchronized 3..2..1..GO countdown before Online 2P Race launches!
+    if (this.remoteRival.active && this.mpCountdownTimer > 0) {
+      this.mpCountdownTimer = Math.max(0, this.mpCountdownTimer - dt);
+      if (this.mpCountdownTimer > 1.8) {
+        this.ui.setCountdown('3');
+      } else if (this.mpCountdownTimer > 0.9) {
+        this.ui.setCountdown('2');
+      } else if (this.mpCountdownTimer > 0.15) {
+        this.ui.setCountdown('1');
+      } else {
+        this.ui.setCountdown('GO!');
+      }
+      if (this.mpCountdownTimer <= 0) {
+        this.ui.setCountdown(null);
+        this.sound.playShieldActivate();
+      }
+      this.ui.updateHud({
+        score: 0,
+        combo: 1,
+        comboTimerRatio: 0,
+        speedKmh: 0,
+        nitroRatio: 1,
+        nitroActive: false,
+        braking: false,
+        hasShield: false,
+        runCoins: 0,
+        totalCoins: this.storage.getData().coins,
+        difficultyTier: 1,
+        tierName: '2P RACE',
+        mission: null,
+        race: this.remoteRival.getHudState(),
+      });
+      return;
+    }
+
+    if (this.mpCrashPenaltyTimer > 0) {
+      this.mpCrashPenaltyTimer = Math.max(0, this.mpCrashPenaltyTimer - dt);
+    }
+
     this.difficulty.update(dt);
     const diff = this.difficulty.getState();
 
@@ -434,23 +660,26 @@ class NeonOverdriveGame {
       dt,
       this.input.getSteerAxis(),
       this.input.getDragTargetX(),
-      this.input.isNitroPressed(),
+      this.mpCrashPenaltyTimer <= 0 && this.input.isNitroPressed(),
       this.input.isBrakePressed(),
       this.road
     );
 
     const engineMult = this.player.getEngineSpeedMultiplier();
-    const paceMult = this.player.nitroActive
-      ? this.player.getNitroSpeedMultiplier()
-      : this.player.braking
-        ? this.player.getBrakeSpeedMultiplier()
-        : 1.0;
+    const paceMult =
+      this.mpCrashPenaltyTimer > 0
+        ? 0.18
+        : this.player.nitroActive
+          ? this.player.getNitroSpeedMultiplier()
+          : this.player.braking
+            ? this.player.getBrakeSpeedMultiplier()
+            : 1.0;
 
     const rawTargetSpeed = diff.baseRoadSpeed * engineMult * paceMult * this.road.scale;
     // Never come to a complete dead stop while braking — keep a smooth slow roll (~35 km/h min)
-    const minRollSpeed = 100 * this.road.scale;
+    const minRollSpeed = this.mpCrashPenaltyTimer > 0 ? 55 * this.road.scale : 100 * this.road.scale;
     const targetSpeed = Math.max(minRollSpeed, rawTargetSpeed);
-    const speedLerp = this.player.braking ? 10.5 : 8.0;
+    const speedLerp = this.player.braking || this.mpCrashPenaltyTimer > 0 ? 10.5 : 8.0;
     this.currentRoadSpeed += (targetSpeed - this.currentRoadSpeed) * Math.min(1, dt * speedLerp);
 
     this.highway.update(dt, this.currentRoadSpeed, this.road);
@@ -489,6 +718,43 @@ class NeonOverdriveGame {
     // Collisions, pickups, and close calls (Note: AI Rival never collides with Player!)
     const crashed = this.checkCollisions();
     if (crashed) return;
+
+    // Update Online 2-Player Friend Race if active
+    if (this.remoteRival.active) {
+      const localFinished = this.remoteRival.update(
+        dt,
+        speedKmh,
+        this.currentRoadSpeed,
+        this.player.x,
+        this.player.y,
+        this.player.getHitbox(),
+        this.road
+      );
+
+      // Stream live position & speed to friend at ~25 Hz
+      this.mpNetSyncTimer -= dt;
+      if (this.mpNetSyncTimer <= 0) {
+        this.mpNetSyncTimer = 0.04;
+        const minX = this.road.roadLeft + this.player.width * 0.55;
+        const maxX = this.road.roadRight - this.player.width * 0.55;
+        const xRatio = (this.player.x - minX) / Math.max(1, maxX - minX);
+        this.mp.sendRaceState({
+          xRatio,
+          distanceM: this.remoteRival.playerDistanceM,
+          speedKmh,
+          tilt: this.player.tilt,
+          nitroActive: this.player.nitroActive,
+          braking: this.player.braking,
+          staggered: this.mpCrashPenaltyTimer > 0,
+        });
+      }
+
+      if (localFinished) {
+        this.mp.sendRaceFinish(this.remoteRival.playerDistanceM, performance.now() - this.mpRaceStartMs);
+        this.handleOnlineFriendRaceEnd(true);
+        return;
+      }
+    }
 
     // Update AI Rival Race if in VS COMPUTER mode
     if (this.rival.active) {
@@ -555,7 +821,7 @@ class NeonOverdriveGame {
       difficultyTier: diff.tier,
       tierName: diff.tierName,
       mission: this.mission.getHudState(),
-      race: this.rival.getHudState(),
+      race: this.remoteRival.active ? this.remoteRival.getHudState() : this.rival.getHudState(),
     });
   }
 
@@ -637,6 +903,26 @@ class NeonOverdriveGame {
           continue;
         }
 
+        // In Online 2P Friend Race, hitting traffic applies a heavy 2s Wreck Penalty instead of aborting the match!
+        if (this.remoteRival.active) {
+          car.active = false;
+          this.mpCrashPenaltyTimer = 2.0;
+          this.player.invulnTimer = 2.4;
+          this.triggerShake(0.4, 14 * this.road.scale);
+          this.crashFlashAlpha = 0.4;
+          this.sound.playCrash();
+          this.particles.emitCrash(this.player.x, this.player.y, this.road.scale);
+          this.particles.spawnFloatingText(
+            this.player.x,
+            this.player.y - 36,
+            'CRASH PENALTY!',
+            '#ff2a6d',
+            'SLOWED FOR 2s',
+            this.road.scale
+          );
+          continue;
+        }
+
         this.handleCrash();
         return true;
       }
@@ -670,6 +956,48 @@ class NeonOverdriveGame {
     }
 
     return false;
+  }
+
+  private handleOnlineFriendRaceEnd(playerWon: boolean): void {
+    const opponent = this.remoteRival.getSpec();
+    const friendName = opponent?.name ?? 'FRIEND';
+    const friendId = opponent?.playerId ?? '';
+
+    this.remoteRival.stop();
+    this.mp.clearActiveRace();
+    this.ui.setCountdown(null);
+    this.sound.stopEngine();
+    if (playerWon) {
+      this.sound.playShieldActivate();
+    } else {
+      this.sound.playUiClick();
+    }
+    this.input.clearTransient();
+
+    const rewardCoins = playerWon ? 150 : 40;
+    const finalScore = this.score.getDisplayScore();
+    this.storage.recordRunStats(finalScore, this.score.nearMisses);
+    this.storage.addCoins(rewardCoins);
+    if (friendId) {
+      this.storage.recordFriendMatchResult(friendId, playerWon);
+    }
+
+    this.ui.showLevelComplete({
+      levelId: 0,
+      levelTitle: '2P FRIEND RACE',
+      rewardCoins,
+      runCoins: this.score.runCoins,
+      totalCoins: this.storage.getData().coins,
+      score: finalScore,
+      nearMisses: this.score.nearMisses,
+      hasNextLevel: false,
+      isFriendRaceResult: {
+        won: playerWon,
+        friendName,
+        friendId,
+      },
+    });
+    this.fsm.transition('LEVEL_COMPLETE');
   }
 
   private handleAiRaceVictory(): void {
@@ -773,10 +1101,11 @@ class NeonOverdriveGame {
     const isPlaying = this.fsm.is('PLAYING') || this.fsm.is('PAUSED');
     this.highway.draw(ctx, this.road, isPlaying ? diffLevel : 0.15, isPlaying && this.player.nitroActive);
 
-    // Draw glowing Checkpoint Gates & AI Race Finish Gate on the road surface
+    // Draw glowing Checkpoint Gates & Race Finish Gates on the road surface
     if (isPlaying || this.fsm.is('LEVEL_COMPLETE')) {
       this.mission.drawCheckpointGate(ctx, this.road);
       this.rival.drawFinishGate(ctx, this.road);
+      this.remoteRival.drawFinishGate(ctx, this.road);
     }
 
     for (const item of this.spawner.collectiblePool) {
@@ -789,6 +1118,10 @@ class NeonOverdriveGame {
 
     if (this.rival.active && (isPlaying || this.fsm.is('LEVEL_COMPLETE') || this.fsm.is('GAME_OVER'))) {
       this.rival.draw(ctx, this.road);
+    }
+
+    if (this.remoteRival.active && (isPlaying || this.fsm.is('LEVEL_COMPLETE'))) {
+      this.remoteRival.draw(ctx, this.road);
     }
 
     if (!this.fsm.is('GAME_OVER')) {

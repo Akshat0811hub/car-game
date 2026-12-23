@@ -116,6 +116,26 @@
         </div>
       </div>
 
+      <!-- Global Incoming Friend Request / Race Challenge Popup -->
+      <div id="mp-popup" class="mp-popup hidden">
+        <div class="mp-popup-info">
+          <span id="mp-popup-avatar" class="avatar-badge avatar-sm">🪖</span>
+          <div class="mp-popup-text">
+            <strong id="mp-popup-title">INCOMING CHALLENGE</strong>
+            <span id="mp-popup-desc">Friend wants to race!</span>
+          </div>
+        </div>
+        <div class="mp-popup-actions">
+          <button id="btn-mp-decline" class="btn btn-ghost btn-sm" type="button">✕ DECLINE</button>
+          <button id="btn-mp-accept" class="btn btn-primary btn-sm" type="button">✓ ACCEPT</button>
+        </div>
+      </div>
+
+      <!-- Synchronized 2P Race Countdown -->
+      <div id="race-countdown" class="race-countdown hidden">
+        <span id="race-countdown-num">3</span>
+      </div>
+
       <!-- Main Menu Cockpit Dashboard -->
       <div id="overlay-menu" class="overlay">
         <div class="panel dashboard-panel">
@@ -182,9 +202,10 @@
 
           <!-- Mode Selector & Active Mission Card -->
           <div class="dash-mission-box">
-            <div class="mode-switch mode-switch-3">
+            <div class="mode-switch mode-switch-4">
               <button id="btn-mode-career" class="mode-btn active" type="button">🏁 LEVELS</button>
-              <button id="btn-mode-ai" class="mode-btn" type="button">🤖 VS COMPUTER</button>
+              <button id="btn-mode-ai" class="mode-btn" type="button">🤖 VS AI</button>
+              <button id="btn-mode-friend" class="mode-btn" type="button">👥 2P FRIEND</button>
               <button id="btn-mode-endless" class="mode-btn" type="button">∞ ENDLESS</button>
             </div>
 
@@ -207,8 +228,20 @@
                   <span class="reward-pill">WIN REWARD +100 ●</span>
                 </div>
                 <strong class="mission-card-title">HEAD-TO-HEAD VS AI RIVAL</strong>
-                <span class="mission-card-desc">Beat the Computer to the 2,000m Finish Line through traffic (No player-AI crash!)</span>
+                <span class="mission-card-desc">Beat the Computer to the 2,000m Finish Line through traffic</span>
               </div>
+            </div>
+
+            <div id="dash-friend-card" class="active-mission-card hidden">
+              <div class="mission-card-info">
+                <div class="mission-card-badges">
+                  <span id="dash-mp-status" class="mission-pill">🟢 ONLINE</span>
+                  <span id="dash-my-id" class="reward-pill">ID: NEO-0000</span>
+                </div>
+                <strong class="mission-card-title">ONLINE 2-PLAYER FRIEND RACE</strong>
+                <span class="mission-card-desc">Share your Player ID, add friends &amp; race live to 2,000m! (+150 ● Win)</span>
+              </div>
+              <button id="btn-dash-friends" class="btn btn-secondary btn-sm" type="button">👥 FRIENDS</button>
             </div>
 
             <div id="dash-endless-card" class="active-mission-card hidden">
@@ -265,6 +298,59 @@
         </div>
       </div>
 
+      <!-- 2-Player Online Friends & Race Lobby Overlay -->
+      <div id="overlay-friends" class="overlay hidden">
+        <div class="panel friends-panel">
+          <div class="panel-header">
+            <div>
+              <span class="panel-kicker">ONLINE P2P MULTIPLAYER</span>
+              <h2 class="panel-title">FRIENDS &amp; 2P RACE</h2>
+            </div>
+            <button id="btn-mp-reconnect" class="mp-status-pill" type="button" title="Click to reconnect">
+              <span id="friends-mp-status">🟡 CONNECTING...</span>
+            </button>
+          </div>
+
+          <!-- Your Shareable Player ID Card -->
+          <div class="my-id-card">
+            <div class="my-id-info">
+              <span class="field-label">YOUR UNIQUE DRIVER ID (SHARE WITH FRIEND)</span>
+              <strong id="friends-my-id" class="my-id-code">NEO-0000</strong>
+            </div>
+            <button id="btn-copy-id" class="btn btn-primary btn-sm" type="button">📋 COPY ID</button>
+          </div>
+
+          <!-- Add Friend by ID -->
+          <div class="add-friend-box">
+            <label for="input-friend-id" class="field-label">ADD FRIEND BY DRIVER ID</label>
+            <div class="add-friend-row">
+              <input
+                id="input-friend-id"
+                class="text-input friend-id-input"
+                type="text"
+                maxlength="10"
+                placeholder="e.g. NEO-4821 or 4821"
+                autocomplete="off"
+                spellcheck="false"
+              />
+              <button id="btn-send-friend-req" class="btn btn-primary btn-sm" type="button">➕ ADD FRIEND</button>
+              <button id="btn-save-friend-id" class="btn btn-secondary btn-sm" type="button" title="Save ID even if friend is offline">💾 SAVE</button>
+            </div>
+            <div id="friends-notice" class="friends-notice hidden"></div>
+          </div>
+
+          <!-- Saved Friends List -->
+          <div class="friends-list-section">
+            <span class="field-label">YOUR FRIENDS (BOTH MUST HAVE GAME OPEN TO RACE)</span>
+            <div id="friends-list" class="friends-list"></div>
+          </div>
+
+          <div class="panel-footer">
+            <button id="btn-friends-back" class="btn btn-secondary" type="button">← DASHBOARD</button>
+          </div>
+        </div>
+      </div>
+
       <!-- Driver Profile Overlay -->
       <div id="overlay-profile" class="overlay hidden">
         <div class="panel profile-panel">
@@ -272,6 +358,7 @@
             <div>
               <span class="panel-kicker">DRIVER IDENTITY</span>
               <h2 class="panel-title">PROFILE</h2>
+              <span id="profile-player-id" class="reward-pill">ID: NEO-0000</span>
             </div>
             <span id="profile-preview-avatar" class="avatar-badge avatar-lg">🪖</span>
           </div>
