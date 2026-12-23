@@ -1,0 +1,545 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#070812" />
+    <title>NEON OVERDRIVE — Midnight Highway</title>
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game-canvas" aria-label="Neon Overdrive Car Dodging Game"></canvas>
+
+      <!-- In-Game HUD -->
+      <div id="hud" class="hud hidden">
+        <div class="hud-top-stack">
+          <div class="hud-top">
+            <div class="hud-left">
+              <div class="hud-driver-chip" title="Driver Profile">
+                <span id="hud-avatar" class="avatar-badge avatar-sm">🪖</span>
+                <div class="hud-driver-meta">
+                  <span id="hud-driver-name" class="hud-driver-name">RACER</span>
+                  <span id="hud-tier" class="hud-tier">LVL 1 • NIGHT CRUISE</span>
+                </div>
+              </div>
+              <div class="hud-score-card">
+                <span class="hud-label">SCORE</span>
+                <span id="hud-score" class="hud-value">0</span>
+              </div>
+              <div id="hud-combo" class="hud-combo hidden">
+                <span id="hud-combo-text" class="combo-badge">x2</span>
+                <div class="combo-timer-track">
+                  <div id="hud-combo-bar" class="combo-timer-fill"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="hud-right">
+              <div class="hud-pill hud-coins" title="Total Coins (Run Earned)">
+                <span class="coin-dot"></span>
+                <span id="hud-coins">0</span>
+                <span id="hud-run-coins" class="hud-run-coins">+0</span>
+              </div>
+              <div id="hud-shield" class="hud-pill hud-shield hidden" title="Shield Active">
+                <span class="shield-icon">◆</span>
+                <span>SHIELD</span>
+              </div>
+              <button id="btn-hud-mute" class="hud-icon-btn" aria-label="Toggle Sound" title="Toggle Sound (M)">
+                <span id="hud-mute-icon">🔊</span>
+              </button>
+              <button id="btn-hud-pause" class="hud-icon-btn" aria-label="Pause Game" title="Pause (P / Esc)">
+                <span>⏸</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Top-Pinned Career Mission Progress Bar -->
+          <div id="hud-mission" class="hud-mission hidden">
+            <div class="hud-mission-top">
+              <span id="hud-mission-title" class="hud-mission-title">LVL 1: CHECKPOINT SPRINT</span>
+              <span id="hud-mission-progress-text" class="hud-mission-text">🏁 CHECKPOINTS: 0 / 3</span>
+              <span id="hud-mission-timer" class="hud-mission-timer hidden">⏱ 45s</span>
+            </div>
+            <div class="hud-mission-track">
+              <div id="hud-mission-bar" class="hud-mission-fill"></div>
+            </div>
+          </div>
+
+          <!-- Top-Pinned VS Computer Live Race Bar -->
+          <div id="hud-race" class="hud-race hidden">
+            <div class="hud-race-top">
+              <span id="hud-race-rank" class="race-rank-pill">1ST PLACE</span>
+              <span id="hud-race-gap" class="race-gap-text">NECK &amp; NECK • 2000m LEFT</span>
+              <span class="race-target-label">🏁 2000m</span>
+            </div>
+            <div class="hud-race-track">
+              <div id="hud-race-ai-dot" class="race-dot race-dot-ai" title="Computer AI">🤖</div>
+              <div id="hud-race-player-dot" class="race-dot race-dot-player" title="You">🏎</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Floating Top Toast (does not affect HUD flex spacing) -->
+        <div id="hud-tier-toast" class="tier-toast hidden"></div>
+
+        <div class="hud-bottom">
+          <div class="hud-gauges">
+            <div class="speed-readout">
+              <span id="hud-speed" class="speed-num">140</span>
+              <span class="speed-unit">KM/H</span>
+            </div>
+            <div class="nitro-box">
+              <div class="nitro-header">
+                <span class="nitro-label">NITRO</span>
+                <span class="nitro-hint">↑ / SPACE</span>
+              </div>
+              <div class="nitro-track">
+                <div id="hud-nitro-bar" class="nitro-fill"></div>
+              </div>
+            </div>
+            <div id="hud-brake-pill" class="brake-indicator" title="Hold Down Arrow or S to Brake">
+              <span>↓ BRAKE</span>
+            </div>
+          </div>
+
+          <div class="touch-controls">
+            <button id="btn-touch-brake" class="touch-brake-btn" aria-label="Brake">
+              <span>🛑 BRAKE</span>
+            </button>
+            <button id="btn-touch-nitro" class="touch-nitro-btn" aria-label="Nitro Boost">
+              <span>⚡ NITRO</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Main Menu Cockpit Dashboard -->
+      <div id="overlay-menu" class="overlay">
+        <div class="panel dashboard-panel">
+          <!-- Dashboard Top Header Bar -->
+          <div class="dash-topbar">
+            <button id="btn-profile" class="dash-profile-pill" type="button" title="Edit Driver Profile & Avatar">
+              <span id="menu-avatar" class="avatar-badge avatar-sm">🪖</span>
+              <div class="dash-profile-text">
+                <strong id="menu-driver-name">RACER</strong>
+                <span>EDIT PROFILE ✎</span>
+              </div>
+            </button>
+
+            <div class="dash-top-stats">
+              <div class="dash-stat-pill">
+                <span class="dash-stat-label">BEST</span>
+                <strong id="menu-highscore">0</strong>
+              </div>
+              <div class="dash-stat-pill dash-coin-pill">
+                <span class="coin-dot"></span>
+                <strong id="menu-coins" class="gold-text">0</strong>
+              </div>
+              <button id="btn-menu-mute" class="hud-icon-btn" type="button" aria-label="Toggle Sound">
+                <span id="menu-mute-label">🔊</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Dashboard Title Banner -->
+          <div class="dash-brand">
+            <span class="logo-kicker">MIDNIGHT STREET RACING</span>
+            <h1 class="dash-title">NEON <span>OVERDRIVE</span></h1>
+          </div>
+
+          <!-- Interactive Car Showroom Stage -->
+          <div class="dash-showroom">
+            <div class="dash-showroom-header">
+              <div>
+                <span id="dash-car-brand" class="car-brand-tag">JDM STREET</span>
+                <h2 id="dash-car-name" class="dash-car-name">NISSAN APEX GT-R</h2>
+              </div>
+              <button id="btn-dash-tyres" class="dash-alloy-pill" type="button" title="Customize Alloy Wheels">
+                🛞 <span id="dash-alloy-name">SPORT 5-SPOKE</span>
+              </button>
+            </div>
+
+            <div id="dash-car-stage" class="dash-car-stage" title="Click to customize car & alloys"></div>
+
+            <div class="dash-specs-row">
+              <div class="dash-spec">
+                <div class="dash-spec-head"><span>SPEED</span><strong id="dash-spec-speed">LV.1</strong></div>
+                <div class="spec-track"><div id="dash-bar-speed" class="spec-fill"></div></div>
+              </div>
+              <div class="dash-spec">
+                <div class="dash-spec-head"><span>GRIP & TYRES</span><strong id="dash-spec-grip">LV.1</strong></div>
+                <div class="spec-track"><div id="dash-bar-grip" class="spec-fill"></div></div>
+              </div>
+              <div class="dash-spec">
+                <div class="dash-spec-head"><span>NITRO TANKS</span><strong id="dash-spec-nitro">1x NOS</strong></div>
+                <div class="spec-track"><div id="dash-bar-nitro" class="spec-fill spec-nitro"></div></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Mode Selector & Active Mission Card -->
+          <div class="dash-mission-box">
+            <div class="mode-switch mode-switch-3">
+              <button id="btn-mode-career" class="mode-btn active" type="button">🏁 LEVELS</button>
+              <button id="btn-mode-ai" class="mode-btn" type="button">🤖 VS COMPUTER</button>
+              <button id="btn-mode-endless" class="mode-btn" type="button">∞ ENDLESS</button>
+            </div>
+
+            <div id="dash-career-card" class="active-mission-card">
+              <div class="mission-card-info">
+                <div class="mission-card-badges">
+                  <span id="dash-level-badge" class="mission-pill">LVL 1 • CHECKPOINTS</span>
+                  <span id="dash-level-reward" class="reward-pill">REWARD +35 ●</span>
+                </div>
+                <strong id="dash-level-title" class="mission-card-title">CHECKPOINT SPRINT</strong>
+                <span id="dash-level-desc" class="mission-card-desc">Cross 3 Highway Checkpoints to qualify</span>
+              </div>
+              <button id="btn-open-levels" class="btn btn-secondary btn-sm" type="button">ALL LEVELS</button>
+            </div>
+
+            <div id="dash-ai-card" class="active-mission-card hidden">
+              <div class="mission-card-info">
+                <div class="mission-card-badges">
+                  <span class="mission-pill ai-pill">🤖 1V1 TRAFFIC RACE</span>
+                  <span class="reward-pill">WIN REWARD +100 ●</span>
+                </div>
+                <strong class="mission-card-title">HEAD-TO-HEAD VS AI RIVAL</strong>
+                <span class="mission-card-desc">Beat the Computer to the 2,000m Finish Line through traffic (No player-AI crash!)</span>
+              </div>
+            </div>
+
+            <div id="dash-endless-card" class="active-mission-card hidden">
+              <div class="mission-card-info">
+                <div class="mission-card-badges">
+                  <span class="mission-pill endless-pill">∞ ENDLESS HIGHWAY</span>
+                </div>
+                <strong class="mission-card-title">UNLIMITED HIGH-SPEED SURVIVAL</strong>
+                <span class="mission-card-desc">Difficulty keeps escalating • Farm coins &amp; smash high scores</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Main Actions -->
+          <div class="dash-actions">
+            <button id="btn-play" class="btn btn-primary btn-lg dash-play-btn" type="button">
+              <span id="btn-play-label">▶ START LEVEL 1</span>
+            </button>
+            <button id="btn-garage" class="btn btn-secondary btn-lg" type="button">
+              <span>🏎 GARAGE & ALLOYS</span>
+            </button>
+          </div>
+
+          <div class="controls-hint">
+            <div class="hint-item"><kbd>←</kbd><kbd>→</kbd> / <kbd>A</kbd><kbd>D</kbd> Steer</div>
+            <div class="hint-item"><kbd>↑</kbd> / <kbd>W</kbd> / <kbd>SPACE</kbd> Nitro Boost</div>
+            <div class="hint-item"><kbd>↓</kbd> / <kbd>S</kbd> Brake</div>
+            <div class="hint-item"><kbd>P</kbd> Pause</div>
+            <div class="hint-item mobile-only">Drag to Steer • Tap Brake / Nitro</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Career Levels Overlay -->
+      <div id="overlay-levels" class="overlay hidden">
+        <div class="panel levels-panel">
+          <div class="panel-header">
+            <div>
+              <span class="panel-kicker">CAREER CAMPAIGN</span>
+              <h2 class="panel-title">SELECT MISSION</h2>
+            </div>
+            <div class="garage-bank">
+              <span class="coin-dot"></span>
+              <span id="levels-coins">0</span>
+            </div>
+          </div>
+
+          <div id="levels-grid" class="levels-grid"></div>
+
+          <div class="panel-footer">
+            <button id="btn-levels-back" class="btn btn-secondary" type="button">← DASHBOARD</button>
+            <button id="btn-levels-play" class="btn btn-primary" type="button">▶ LAUNCH MISSION</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Driver Profile Overlay -->
+      <div id="overlay-profile" class="overlay hidden">
+        <div class="panel profile-panel">
+          <div class="panel-header">
+            <div>
+              <span class="panel-kicker">DRIVER IDENTITY</span>
+              <h2 class="panel-title">PROFILE</h2>
+            </div>
+            <span id="profile-preview-avatar" class="avatar-badge avatar-lg">🪖</span>
+          </div>
+
+          <div class="profile-field">
+            <label for="input-driver-name" class="field-label">DRIVER NAME</label>
+            <input
+              id="input-driver-name"
+              class="text-input"
+              type="text"
+              maxlength="16"
+              placeholder="Enter driver name..."
+              autocomplete="off"
+            />
+          </div>
+
+          <div class="profile-field">
+            <span class="field-label">CHOOSE AVATAR</span>
+            <div id="avatar-grid" class="avatar-grid"></div>
+          </div>
+
+          <div class="profile-stats-grid">
+            <div class="mini-stat">
+              <span class="stat-label">RUNS</span>
+              <strong id="prof-runs">0</strong>
+            </div>
+            <div class="mini-stat">
+              <span class="stat-label">CLOSE CALLS</span>
+              <strong id="prof-nearmisses" class="cyan-text">0</strong>
+            </div>
+            <div class="mini-stat">
+              <span class="stat-label">LIFETIME COINS</span>
+              <strong id="prof-coins" class="gold-text">0</strong>
+            </div>
+          </div>
+
+          <div class="panel-footer">
+            <button id="btn-profile-back" class="btn btn-secondary" type="button">← BACK</button>
+            <button id="btn-profile-save" class="btn btn-primary" type="button">✓ SAVE PROFILE</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Garage Overlay (Cars + Alloys + Paint + Upgrades + Live Preview + Confirm Bar) -->
+      <div id="overlay-garage" class="overlay hidden">
+        <div class="panel garage-panel">
+          <div class="panel-header">
+            <div>
+              <span class="panel-kicker">SHOWROOM & CUSTOM TUNING</span>
+              <h2 class="panel-title">NEON GARAGE</h2>
+            </div>
+            <div class="garage-bank">
+              <span class="coin-dot"></span>
+              <span id="garage-coins">0</span>
+            </div>
+          </div>
+
+          <!-- Live Dual-Angle Car Showcase (Side Profile w/ Alloys + Top-Down w/ Rear Nitro Tanks) -->
+          <div class="garage-stage-wrap">
+            <div class="garage-stage-dual">
+              <div class="stage-side-box">
+                <div class="stage-tag-row">
+                  <span id="showcase-preview-pill" class="preview-mode-pill hidden">👁 LIVE PREVIEW</span>
+                  <span id="showcase-car-name" class="stage-car-title">NISSAN APEX GT-R</span>
+                </div>
+                <div id="garage-side-preview" class="stage-side-svg"></div>
+                <div class="stage-caption-row">
+                  <span id="showcase-alloy-label">🛞 SPORT 5-SPOKE</span>
+                  <span id="showcase-nos-label">⚡ 1x NITRO TANK</span>
+                </div>
+              </div>
+              <div class="stage-top-box">
+                <span class="stage-mini-label">TOP / REAR NOS</span>
+                <div id="garage-top-preview" class="stage-top-svg"></div>
+              </div>
+            </div>
+
+            <!-- Two-Step "Are You Sure?" Confirmation Bar -->
+            <div id="garage-confirm-bar" class="confirm-bar hidden">
+              <div class="confirm-text-wrap">
+                <strong id="confirm-title">ARE YOU SURE?</strong>
+                <span id="confirm-desc">Previewing selection...</span>
+              </div>
+              <div class="confirm-actions">
+                <button id="btn-confirm-cancel" class="btn btn-ghost btn-sm" type="button">✕ CANCEL</button>
+                <button id="btn-confirm-yes" class="btn btn-primary btn-sm" type="button">✓ YES, CONFIRM</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 4 Garage Tabs -->
+          <div class="garage-tabs" role="tablist">
+            <button id="tab-cars" class="garage-tab active" type="button" role="tab">🏎 CARS</button>
+            <button id="tab-alloys" class="garage-tab" type="button" role="tab">🛞 ALLOYS</button>
+            <button id="tab-paint" class="garage-tab" type="button" role="tab">🎨 PAINT</button>
+            <button id="tab-upgrades" class="garage-tab" type="button" role="tab">⚡ UPGRADES</button>
+          </div>
+
+          <!-- Tab 1: Cars -->
+          <div id="garage-pane-cars" class="garage-pane">
+            <div id="garage-grid" class="garage-grid"></div>
+          </div>
+
+          <!-- Tab 2: Alloy Wheels -->
+          <div id="garage-pane-alloys" class="garage-pane hidden">
+            <div id="alloys-grid" class="alloys-grid"></div>
+          </div>
+
+          <!-- Tab 3: Custom Paint & Gradient Color Codes -->
+          <div id="garage-pane-paint" class="garage-pane hidden">
+            <div class="paint-section">
+              <span class="field-label">GRADIENT PRESETS (CLICK TO PREVIEW)</span>
+              <div id="paint-presets" class="paint-presets"></div>
+            </div>
+
+            <div class="paint-section">
+              <span class="field-label">CUSTOM COLOR CODES (HEX)</span>
+              <div class="color-code-grid">
+                <div class="color-control">
+                  <span class="color-label">PRIMARY</span>
+                  <div class="color-input-row">
+                    <input id="paint-primary-picker" class="color-swatch-input" type="color" value="#0891b2" />
+                    <input id="paint-primary-hex" class="hex-input" type="text" maxlength="7" value="#0891b2" spellcheck="false" />
+                  </div>
+                </div>
+                <div class="color-control">
+                  <span class="color-label">GRADIENT</span>
+                  <div class="color-input-row">
+                    <input id="paint-secondary-picker" class="color-swatch-input" type="color" value="#22d3ee" />
+                    <input id="paint-secondary-hex" class="hex-input" type="text" maxlength="7" value="#22d3ee" spellcheck="false" />
+                  </div>
+                </div>
+                <div class="color-control">
+                  <span class="color-label">NEON GLOW</span>
+                  <div class="color-input-row">
+                    <input id="paint-accent-picker" class="color-swatch-input" type="color" value="#38bdf8" />
+                    <input id="paint-accent-hex" class="hex-input" type="text" maxlength="7" value="#38bdf8" spellcheck="false" />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="paint-angle-row">
+              <label for="paint-angle-range" class="field-label">
+                GRADIENT ANGLE: <strong id="paint-angle-val">135°</strong>
+              </label>
+              <div class="angle-controls">
+                <input id="paint-angle-range" class="range-input" type="range" min="0" max="360" step="5" value="135" />
+                <button id="btn-paint-reset" class="btn btn-ghost btn-sm" type="button">↺ RESET</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tab 4: Performance Upgrades -->
+          <div id="garage-pane-upgrades" class="garage-pane hidden">
+            <div id="upgrades-list" class="upgrades-list"></div>
+          </div>
+
+          <div class="panel-footer">
+            <button id="btn-garage-back" class="btn btn-secondary" type="button">← DASHBOARD</button>
+            <button id="btn-garage-play" class="btn btn-primary" type="button">▶ DRIVE NOW</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Pause Overlay -->
+      <div id="overlay-pause" class="overlay hidden">
+        <div class="panel compact-panel">
+          <span class="panel-kicker">RACE PAUSED</span>
+          <h2 class="panel-title">PIT STOP</h2>
+          <div class="stack-actions">
+            <button id="btn-resume" class="btn btn-primary btn-lg">▶ RESUME</button>
+            <button id="btn-pause-restart" class="btn btn-secondary">↻ RESTART RUN</button>
+            <button id="btn-pause-menu" class="btn btn-ghost">DASHBOARD</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Level Complete Overlay -->
+      <div id="overlay-level-complete" class="overlay hidden">
+        <div class="panel gameover-panel">
+          <div class="new-best-badge">★ MISSION ACCOMPLISHED ★</div>
+          <span id="lc-kicker" class="panel-kicker">LEVEL 1 CLEARED</span>
+          <h2 id="lc-title" class="panel-title">CHECKPOINT SPRINT</h2>
+
+          <div class="gameover-score-hero lc-hero">
+            <span class="stat-label">MISSION REWARD</span>
+            <strong id="lc-reward" class="gold-text">+35 COINS</strong>
+          </div>
+
+          <div class="gameover-grid">
+            <div class="go-stat">
+              <span class="stat-label">RUN SCORE</span>
+              <strong id="lc-score">0</strong>
+            </div>
+            <div class="go-stat">
+              <span class="stat-label">CLOSE CALLS</span>
+              <strong id="lc-nearmisses" class="cyan-text">0</strong>
+            </div>
+            <div class="go-stat">
+              <span class="stat-label">RUN COINS</span>
+              <strong id="lc-run-coins" class="gold-text">+0</strong>
+            </div>
+            <div class="go-stat">
+              <span class="stat-label">TOTAL BANK</span>
+              <strong id="lc-total-coins" class="gold-text">0</strong>
+            </div>
+          </div>
+
+          <div class="stack-actions">
+            <button id="btn-lc-next" class="btn btn-primary btn-lg" type="button">▶ NEXT LEVEL</button>
+            <div class="menu-row">
+              <button id="btn-lc-garage" class="btn btn-secondary" type="button">🏎 GARAGE</button>
+              <button id="btn-lc-menu" class="btn btn-ghost" type="button">DASHBOARD</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Game Over Overlay -->
+      <div id="overlay-gameover" class="overlay hidden">
+        <div class="panel gameover-panel">
+          <div id="gameover-newbest" class="new-best-badge hidden">★ NEW HIGH SCORE ★</div>
+          <span id="go-kicker" class="panel-kicker">WIPED OUT</span>
+          <h2 id="go-title" class="panel-title">RUN OVER</h2>
+
+          <div class="gameover-score-hero">
+            <span class="stat-label">FINAL SCORE</span>
+            <strong id="go-score">0</strong>
+          </div>
+
+          <div class="gameover-grid">
+            <div class="go-stat">
+              <span class="stat-label">BEST SCORE</span>
+              <strong id="go-best">0</strong>
+            </div>
+            <div class="go-stat">
+              <span class="stat-label">CLOSE CALLS</span>
+              <strong id="go-nearmisses" class="cyan-text">0</strong>
+            </div>
+            <div class="go-stat">
+              <span class="stat-label">COINS EARNED</span>
+              <strong id="go-coins" class="gold-text">+0</strong>
+            </div>
+            <div class="go-stat">
+              <span class="stat-label">TOTAL BANK</span>
+              <strong id="go-total-coins" class="gold-text">0</strong>
+            </div>
+          </div>
+
+          <div class="go-subrow">
+            <span>MAX COMBO: <strong id="go-combo" class="magenta-text">x1</strong></span>
+            <span>ZONE REACHED: <strong id="go-tier" class="cyan-text">LVL 1</strong></span>
+          </div>
+
+          <div class="stack-actions">
+            <button id="btn-restart" class="btn btn-primary btn-lg">
+              ↻ TRY AGAIN <span class="btn-subkey">[SPACE]</span>
+            </button>
+            <div class="menu-row">
+              <button id="btn-go-garage" class="btn btn-secondary">🏎 GARAGE</button>
+              <button id="btn-go-menu" class="btn btn-ghost">DASHBOARD</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
