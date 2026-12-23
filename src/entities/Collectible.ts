@@ -28,7 +28,7 @@ export class Collectible {
   update(dt: number, roadSpeed: number, road: RoadMetrics): void {
     if (!this.active) return;
     this.phase += dt * 5.2;
-    this.y += roadSpeed * 0.72 * dt;
+    this.y += roadSpeed * 0.92 * dt;
     if (this.y - this.radius > road.canvasHeight + 50) {
       this.active = false;
     }

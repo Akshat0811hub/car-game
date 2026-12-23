@@ -72,45 +72,41 @@ export class TrafficSpawner {
       this.playerLaneCampTime = 0;
     }
 
-    // 1. Collect active traffic & sort bottom-to-top (largest y first = cars furthest down screen first)
+    // 1. Collect active traffic & sort TOP-TO-BOTTOM (smallest y first = physically furthest AHEAD on highway!)
     const activeCars: TrafficCar[] = [];
     for (const car of this.trafficPool) {
       if (car.active) activeCars.push(car);
     }
-    activeCars.sort((a, b) => b.y - a.y);
+    activeCars.sort((a, b) => a.y - b.y);
 
-    const comfortGap = 125 * road.scale;
-    const minSafeGap = 46 * road.scale;
+    const comfortGap = 130 * road.scale;
+    const minSafeGap = 48 * road.scale;
 
-    // 2. Compute safe following speeds + trigger indicator lane changes
+    // 2. Real world-speed car-following physics: traffic drives independently at its own speed
+    //    even while the player brakes, and slows down only for slower traffic ahead of it!
     for (let i = 0; i < activeCars.length; i++) {
       const car = activeCars[i];
-      let targetVel = car.getDesiredScreenVelocity(roadSpeed, road.scale);
+      let targetWorldSpeed = car.desiredWorldSpeed;
 
-      // Check closest car ahead (larger y) that shares lane/targetLane or overlaps horizontally
+      // Check closest car physically AHEAD (smaller y) in the same lane/corridor
       let blockedAhead = false;
-      for (let j = 0; j < i; j++) {
+      for (let j = i - 1; j >= 0; j--) {
         const ahead = activeCars[j];
         if (!this.carsShareCorridor(car, ahead)) continue;
 
-        const gap = ahead.y - ahead.height * 0.5 - (car.y + car.height * 0.5);
+        const gap = car.y - car.height * 0.5 - (ahead.y + ahead.height * 0.5);
         if (gap < comfortGap) {
           blockedAhead = true;
-          const aheadVel = ahead.currentVel > 0 ? ahead.currentVel : ahead.getDesiredScreenVelocity(roadSpeed, road.scale);
-          if (targetVel > aheadVel) {
+          if (targetWorldSpeed > ahead.currentWorldSpeed) {
             const blend = Math.max(0, Math.min(1, (gap - minSafeGap) / Math.max(1, comfortGap - minSafeGap)));
-            targetVel = aheadVel + (targetVel - aheadVel) * blend * 0.65;
+            targetWorldSpeed = ahead.currentWorldSpeed + (targetWorldSpeed - ahead.currentWorldSpeed) * blend * 0.6;
           }
           break;
         }
       }
 
-      if (car.currentVel <= 0) {
-        car.currentVel = targetVel;
-      } else {
-        const accelRate = targetVel < car.currentVel ? 12 : 6;
-        car.currentVel += (targetVel - car.currentVel) * Math.min(1, dt * accelRate);
-      }
+      const accelRate = targetWorldSpeed < car.currentWorldSpeed ? 10 : 5;
+      car.currentWorldSpeed += (targetWorldSpeed - car.currentWorldSpeed) * Math.min(1, dt * accelRate);
 
       // Attempt random or overtake indicator lane change ONLY when well ahead of player
       if (
@@ -141,48 +137,54 @@ export class TrafficSpawner {
       car.updateLateral(dt, road, () => this.isLaneChangeSafe(car, car.targetLane, road, playerLane, playerY));
     }
 
-    // 3. Advance vertical positions
+    // 3. Advance vertical positions using true relative velocity (roadSpeed - car.currentWorldSpeed * scale)
     for (const car of activeCars) {
-      car.y += car.currentVel * dt;
+      const screenVel = car.computeScreenVelocity(roadSpeed, road.scale);
+      car.y += screenVel * dt;
     }
 
-    // 4. Hard separation pass (run twice so chains of 3+ cars maintain exact clean distance)
+    // 4. Hard separation pass (top-to-bottom: physically ahead cars hold ground, trailing cars never clip!)
     for (let pass = 0; pass < 2; pass++) {
-      activeCars.sort((a, b) => b.y - a.y);
+      activeCars.sort((a, b) => a.y - b.y);
       for (let i = 1; i < activeCars.length; i++) {
-        const back = activeCars[i];
+        const behind = activeCars[i];
         for (let j = i - 1; j >= 0; j--) {
-          const front = activeCars[j];
-          if (!this.carsShareCorridor(back, front)) continue;
+          const ahead = activeCars[j];
+          if (!this.carsShareCorridor(behind, ahead)) continue;
 
-          const maxAllowedBackY = front.y - front.height * 0.5 - back.height * 0.5 - minSafeGap;
-          if (back.y > maxAllowedBackY) {
-            back.y = maxAllowedBackY;
-            back.currentVel = Math.min(back.currentVel, front.currentVel);
+          const minAllowedBehindY = ahead.y + ahead.height * 0.5 + behind.height * 0.5 + minSafeGap;
+          if (behind.y < minAllowedBehindY) {
+            behind.y = minAllowedBehindY;
+            behind.currentWorldSpeed = Math.min(behind.currentWorldSpeed, ahead.currentWorldSpeed);
           }
           break;
         }
       }
     }
 
-    // 5. Despawn cars that left the bottom of the viewport
+    // 5. Despawn cars that fell behind the bottom OR pulled far ahead off the top while braking
     for (const car of activeCars) {
-      if (car.y - car.height * 0.6 > road.canvasHeight + 110) {
+      if (car.y - car.height * 0.6 > road.canvasHeight + 130) {
+        car.active = false;
+      } else if (car.currentScreenVel < -10 && car.y + car.height * 0.6 < -260 * road.scale) {
         car.active = false;
       }
     }
 
-    // 6. Update collectibles
+    // 6. Update collectibles (stationary on asphalt -> slow cleanly with roadSpeed)
     for (const item of this.collectiblePool) {
       if (item.active) item.update(dt, roadSpeed, road);
     }
 
-    // 7. Spawn next traffic wave
-    this.spawnTimer -= dt;
-    if (this.spawnTimer <= 0) {
-      this.spawnWave(road, diff, playerX);
-      const jitter = 0.86 + Math.random() * 0.24;
-      this.spawnTimer = Math.max(0.36, diff.spawnInterval * jitter);
+    // 7. Spawn next traffic wave only when player is overtaking traffic (not while braking slower than traffic)
+    const playerOvertakingTraffic = roadSpeed > diff.baseRoadSpeed * 0.68 * road.scale;
+    if (playerOvertakingTraffic) {
+      this.spawnTimer -= dt;
+      if (this.spawnTimer <= 0) {
+        this.spawnWave(road, diff, playerX);
+        const jitter = 0.86 + Math.random() * 0.24;
+        this.spawnTimer = Math.max(0.36, diff.spawnInterval * jitter);
+      }
     }
 
     // 8. Spawn coins & power-ups
@@ -399,7 +401,7 @@ export class TrafficSpawner {
       const kind = this.pickVehicleKind(diff);
       const yOffset = -110 * road.scale - spawnedInWave * (34 + Math.random() * 26) * road.scale;
 
-      if (this.acquireTraffic(kind, lane, yOffset, road, diff.trafficSpeedMult)) {
+      if (this.acquireTraffic(kind, lane, yOffset, road, diff.baseRoadSpeed)) {
         blockedInBand.add(lane);
         spawnedInWave++;
       }
@@ -432,11 +434,11 @@ export class TrafficSpawner {
     lane: number,
     y: number,
     road: RoadMetrics,
-    speedMult: number
+    baseRoadSpeed: number
   ): boolean {
     for (const car of this.trafficPool) {
       if (!car.active) {
-        car.spawn(kind, lane, y, road, speedMult);
+        car.spawn(kind, lane, y, road, baseRoadSpeed);
         return true;
       }
     }

@@ -39,8 +39,12 @@ export class TrafficCar {
   width = 58;
   height = 108;
 
-  speedOffset = 0;
-  currentVel = 0;
+  /** Independent forward highway speed of this traffic car (px/s at scale=1) */
+  desiredWorldSpeed = 240;
+  /** Current smoothed forward highway speed (px/s at scale=1), matched to slower cars ahead */
+  currentWorldSpeed = 240;
+  /** Last frame's downward screen velocity (px/s): roadSpeed - currentWorldSpeed * scale */
+  currentScreenVel = 0;
   nearMissed = false;
   palette: Palette = SEDAN_PALETTES[0];
 
@@ -58,16 +62,14 @@ export class TrafficCar {
   indicatorPhase = 0;
 
   private laneMicroOffset = 0;
-  private scale = 1;
 
-  spawn(kind: TrafficKind, lane: number, y: number, road: RoadMetrics, speedMultiplier: number): void {
+  spawn(kind: TrafficKind, lane: number, y: number, road: RoadMetrics, baseRoadSpeed: number): void {
     this.active = true;
     this.kind = kind;
     this.lane = lane;
     this.targetLane = lane;
     this.y = y;
     this.nearMissed = false;
-    this.scale = road.scale;
     this.laneMicroOffset = (Math.random() - 0.5) * 0.06;
     this.x = this.getLaneCenterX(lane, road);
 
@@ -84,21 +86,25 @@ export class TrafficCar {
     if (kind === 'truck') {
       this.width = Math.round(Math.max(62 * road.scale, road.laneWidth * 0.7));
       this.height = Math.round(this.width * 2.38);
-      this.speedOffset = -75 * speedMultiplier;
+      // Heavy truck drives steadily at ~44% of base highway speed
+      this.desiredWorldSpeed = baseRoadSpeed * (0.42 + Math.random() * 0.05);
       this.palette = TRUCK_PALETTES[Math.floor(Math.random() * TRUCK_PALETTES.length)];
     } else if (kind === 'sports') {
       this.width = Math.round(Math.max(54 * road.scale, road.laneWidth * 0.6));
       this.height = Math.round(this.width * 1.88);
-      this.speedOffset = 135 * speedMultiplier;
+      // Fast sports car cruises at ~68-74% of base highway speed
+      this.desiredWorldSpeed = baseRoadSpeed * (0.67 + Math.random() * 0.07);
       this.palette = SPORTS_PALETTES[Math.floor(Math.random() * SPORTS_PALETTES.length)];
     } else {
       this.width = Math.round(Math.max(56 * road.scale, road.laneWidth * 0.62));
       this.height = Math.round(this.width * 1.86);
-      this.speedOffset = (Math.random() * 44 - 22) * speedMultiplier;
+      // Everyday sedan cruises at ~53-61% of base highway speed
+      this.desiredWorldSpeed = baseRoadSpeed * (0.53 + Math.random() * 0.08);
       this.palette = SEDAN_PALETTES[Math.floor(Math.random() * SEDAN_PALETTES.length)];
     }
 
-    this.currentVel = 0;
+    this.currentWorldSpeed = this.desiredWorldSpeed;
+    this.currentScreenVel = 0;
   }
 
   getLaneCenterX(lane: number, road: RoadMetrics): number {
@@ -126,8 +132,6 @@ export class TrafficCar {
 
   syncResize(road: RoadMetrics): void {
     if (!this.active) return;
-    const ratio = road.scale / this.scale;
-    this.scale = road.scale;
     if (this.kind === 'truck') {
       this.width = Math.round(Math.max(62 * road.scale, road.laneWidth * 0.7));
       this.height = Math.round(this.width * 2.38);
@@ -149,14 +153,17 @@ export class TrafficCar {
       this.changeStartX = this.x;
       this.changeEndX = this.getLaneCenterX(this.targetLane, road);
     }
-    this.currentVel *= ratio;
   }
 
-  getDesiredScreenVelocity(roadSpeed: number, scale: number): number {
-    // Scale relative speed offset cleanly when the player brakes heavily so braking feels ultra responsive
-    const paceFactor = Math.min(1, Math.max(0.22, roadSpeed / (360 * scale)));
-    const raw = roadSpeed * 0.58 + this.speedOffset * scale * paceFactor;
-    return Math.max(roadSpeed * 0.28, raw);
+  /**
+   * True relative screen velocity:
+   * - Positive (+y, downward) when player is faster than this traffic car
+   * - Negative (-y, upward!) when player brakes slower than this traffic car,
+   *   so traffic keeps cruising at its own independent speed and pulls ahead!
+   */
+  computeScreenVelocity(roadSpeed: number, scale: number): number {
+    this.currentScreenVel = roadSpeed - this.currentWorldSpeed * scale;
+    return this.currentScreenVel;
   }
 
   updateLateral(dt: number, road: RoadMetrics, canCommitChange: () => boolean): void {
